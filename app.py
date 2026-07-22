@@ -5,6 +5,9 @@
 
 - OPENAI_API_KEY 환경변수가 설정되어 있으면 실제 AI로 문제 생성 · 피드백 생성
 - 설정되어 있지 않으면 샘플 문제은행 + 템플릿 피드백으로 자동 대체(오프라인 시연 가능)
+
+참고: Streamlit Cloud 배포 시에는 Secrets에 OPENAI_API_KEY를 등록해야 함
+업로드 URL : https://steamdev-kmqwds4teskszsezcfu6yv.streamlit.app/
 """
 
 import json

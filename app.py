@@ -19,17 +19,31 @@ import streamlit as st
 from dotenv import load_dotenv
 
 # ---------------------------------------------------------
-# .env 파일에서 환경변수 로드
+# .env 파일에서 환경변수 로드 (로컬 개발용)
 # ---------------------------------------------------------
 load_dotenv()  # 프로젝트 루트의 .env 파일을 읽어 os.environ에 반영
+
+
+def _get_openai_key() -> str:
+    """로컬(.env)과 Streamlit Cloud(Secrets) 양쪽에서 키를 찾는다."""
+    key = os.environ.get("OPENAI_API_KEY")
+    if key:
+        return key
+    try:
+        # Streamlit Cloud에 등록한 Secrets에서 시도
+        return st.secrets.get("OPENAI_API_KEY", "")
+    except Exception:
+        return ""
+
 
 # ---------------------------------------------------------
 # AI 클라이언트 (선택적)
 # ---------------------------------------------------------
-API_AVAILABLE = bool(os.environ.get("OPENAI_API_KEY"))
+OPENAI_API_KEY = _get_openai_key()
+API_AVAILABLE = bool(OPENAI_API_KEY)
 if API_AVAILABLE:
     import openai
-    client = openai.OpenAI()
+    client = openai.OpenAI(api_key=OPENAI_API_KEY)
 MODEL = "gpt-4o"
 
 DIAGNOSTIC_SET = [
@@ -107,18 +121,26 @@ def generate_problem(level: int, weak_type: Optional[str]) -> Dict:
   예: 인자가 하나인 리스트면 "[3, 1, 4]", 인자가 두 개면 "2, 3" 처럼 작성한다. "nums=[1,2]"처럼 변수명이나 등호를 절대 포함하지 말 것.
 - test_cases의 input/output 값만 예외적으로 코드 형식(숫자, 리스트 등)을 그대로 사용해도 된다.
 설명 없이 JSON만 출력하라."""
-        resp = client.chat.completions.create(
-            model=MODEL,
-            max_tokens=800,
-            messages=[
-                {"role": "system", "content": "너는 한국어로만 응답하는 파이썬 알고리즘 문제 출제자다. 모든 자연어 텍스트(제목, 설명, 힌트, 유형)는 예외 없이 한국어로 작성한다."},
-                {"role": "user", "content": prompt},
-            ],
-            response_format={"type": "json_object"},
-        )
-        return json.loads(resp.choices[0].message.content)
+        try:
+            resp = client.chat.completions.create(
+                model=MODEL,
+                max_tokens=800,
+                messages=[
+                    {"role": "system", "content": "너는 한국어로만 응답하는 파이썬 알고리즘 문제 출제자다. 모든 자연어 텍스트(제목, 설명, 힌트, 유형)는 예외 없이 한국어로 작성한다."},
+                    {"role": "user", "content": prompt},
+                ],
+                response_format={"type": "json_object"},
+            )
+            return json.loads(resp.choices[0].message.content)
+        except Exception as e:
+            st.error(
+                f"⚠️ OpenAI API 호출에 실패해 오프라인 문제은행으로 대체합니다.\n\n"
+                f"에러 내용: {type(e).__name__}: {e}\n\n"
+                f"→ OpenAI 대시보드에서 결제 수단 등록 여부와 API 키의 모델 접근 권한을 확인해보세요.",
+                icon="🚨",
+            )
 
-    # 오프라인 모의 문제
+    # 오프라인 모의 문제 (API 미사용 또는 API 호출 실패 시)
     return MOCK_PROBLEM_BANK.get(level, MOCK_PROBLEM_BANK[1])[0]
 
 
@@ -191,14 +213,17 @@ def generate_feedback(problem: Dict, grade: Dict, code: str) -> str:
 정답률: {grade['accuracy'] * 100:.0f}%
 제출 코드:
 {code}"""
-        resp = client.chat.completions.create(
-            model=MODEL,
-            max_tokens=300,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        return resp.choices[0].message.content
+        try:
+            resp = client.chat.completions.create(
+                model=MODEL,
+                max_tokens=300,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            return resp.choices[0].message.content
+        except Exception as e:
+            st.warning(f"⚠️ AI 피드백 생성에 실패해 기본 피드백으로 대체합니다. ({type(e).__name__})", icon="🚨")
 
-    # 오프라인 템플릿 피드백
+    # 오프라인 템플릿 피드백 (API 미사용 또는 API 호출 실패 시)
     if grade["accuracy"] == 1.0:
         return f"모든 테스트케이스를 통과했습니다. '{problem['type']}' 유형에 대한 이해가 탄탄해 보여요. 다음 단계로 넘어가볼까요?"
     if grade["accuracy"] >= 0.5:
@@ -226,7 +251,7 @@ st.title("🐍 생성형 AI 튜터형 파이썬 알고리즘 트레이닝 캠프
 st.caption("AI가 학습자 수준별로 문제를 생성 · 채점 · 피드백하는 적응형 코딩 교육 모델 — 시연용 데모")
 
 if not API_AVAILABLE:
-    st.info("OPENAI_API_KEY가 설정되지 않아 오프라인 모의 문제은행 · 템플릿 피드백으로 동작합니다.", icon="ℹ️")
+    st.info("OPENAI_API_KEY가 설정되지 않아 오프라인 모의 문제은행 · 템플릿 피드백으로 동작합니다. (로컬: .env 파일 / 배포: Streamlit Cloud의 Secrets 설정을 확인하세요)", icon="ℹ️")
 
 learner_name = st.sidebar.text_input("학습자 이름", value="홍길동")
 step = st.sidebar.radio("단계 선택", ["1. 진단 테스트", "2. AI 트레이닝", "3. 성장 리포트"])

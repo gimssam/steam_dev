@@ -44,7 +44,7 @@ API_AVAILABLE = bool(OPENAI_API_KEY)
 if API_AVAILABLE:
     import openai
     client = openai.OpenAI(api_key=OPENAI_API_KEY)
-MODEL = "gpt-4o"
+MODEL = "gpt-4o-mini"
 
 DIAGNOSTIC_SET = [
     {"id": "d1", "type": "반복문", "difficulty": 1, "label": "for/while 반복문으로 1~10 합을 구할 수 있다"},
